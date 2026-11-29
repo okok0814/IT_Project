@@ -26,6 +26,7 @@ services:
       MODEL_PATH: /data/current/model
       SEARCH_CACHE_SIZE: ${SEARCH_CACHE_SIZE:-256}
       SEARCH_CACHE_TTL_SECONDS: ${SEARCH_CACHE_TTL_SECONDS:-300}
+      ALLOWED_ORIGIN: https://kaykaymydu.my
     volumes:
       - runtime-data:/data:ro
     healthcheck:
