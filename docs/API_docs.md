@@ -113,6 +113,7 @@ Send an `application/json` object with these **flat** fields:
 | --- | --- | --- |
 | query | string | Optional, default empty; at most 1,000 characters |
 | top_k | integer | Optional, default 10; range 1–50; strings and booleans are rejected |
+| offset | integer | Optional, nonnegative; number of ranked products to skip |
 | gender | string or null | Optional, at most 100 characters; e.g. `Women` |
 | category | string or null | Optional, at most 100 characters; e.g. `Dresses` |
 | color | string or null | Optional, at most 100 characters; e.g. `Red` |
@@ -145,8 +146,9 @@ scores in decreasing order. With only filters, results use string product-ID
 ordering, `match_type: "metadata"`, and `similarity_score: null`; no embedding
 score is invented. The response envelope is the same as image search.
 
-The UI sends `top_k: 50` and paginates the returned subset eight products per
-page. This is not server-side pagination of every matching catalog product.
+With `offset` present, the response includes a top-level `total` for the number
+of indexed products eligible under the filters. Text ranks eligible products by
+similarity. The UI requests eight products per page, starting with `offset: 0`.
 
 Metadata defaults to `styles.csv` next to the configured `IMAGE_DIR` directory.
 Set `METADATA_PATH` (or alias `FASHION_METADATA_PATH`) for another CSV. Accepted

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
-import { getRelatedProducts } from '../api/fashionApi'
+import { getRelatedProducts, searchByText, TEXT_RESULTS_PER_PAGE } from '../api/fashionApi'
 import { textSearchDemoCatalog } from '../data/textSearchDemoCatalog'
 
-const ITEMS_PER_PAGE = 8
+const ITEMS_PER_PAGE = TEXT_RESULTS_PER_PAGE
 const RECOMMENDATION_LIMIT = 8
 
 function buildPageItems(currentPage, totalPages) {
@@ -81,37 +81,63 @@ export default function ResultsPage() {
   const apiResults = location.state?.results
   const searchType = location.state?.searchType
   const uploadedImageName = location.state?.uploadedImageName
-  const filters = location.state?.filters ?? {}
+  const { gender, category, color } = location.state?.filters ?? {}
 
   const hasSearchResults = Array.isArray(apiResults)
-
-  const products = hasSearchResults ? apiResults : textSearchDemoCatalog
-  const count = products.length
 
   const isImageSearch = searchType === 'image'
   const isTextSearch = searchType === 'text'
   const isCatalogView = !hasSearchResults
-
-  const [currentPage, setCurrentPage] = useState(1)
-
+  const textTotal = location.state?.total
+  const isPagedText = isTextSearch && hasSearchResults && Number.isSafeInteger(textTotal)
+  const [pageSelection, setPageSelection] = useState(null)
+  const [textPage, setTextPage] = useState(null)
+  const [retryTextPage, setRetryTextPage] = useState(0)
+  const currentPage = pageSelection?.key === location.key ? pageSelection.page : 1
+  const pageOffset = (currentPage - 1) * ITEMS_PER_PAGE
+  const needsTextPage = isPagedText && pageOffset > 0
+  const pageResponse = textPage?.key === location.key && textPage.offset === pageOffset &&
+    textPage.retry === retryTextPage ? textPage : null
+  const pageLoading = needsTextPage && !pageResponse
+  const pageError = needsTextPage ? pageResponse?.error : ''
+  const products = needsTextPage
+    ? pageResponse?.products ?? []
+    : hasSearchResults ? apiResults : textSearchDemoCatalog
+  const count = isPagedText ? textTotal : products.length
   const totalPages = Math.max(1, Math.ceil(count / ITEMS_PER_PAGE))
 
   useEffect(() => {
-    setCurrentPage(1)
-  }, [query, searchType, filters.gender, filters.category, filters.color, count])
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages)
+    if (!needsTextPage) return
+    const controller = new AbortController()
+    let active = true
+    const timeout = setTimeout(() => controller.abort(), 120000)
+    const page = { key: location.key, offset: pageOffset, retry: retryTextPage }
+    searchByText(query, { gender, category, color }, ITEMS_PER_PAGE, {
+      signal: controller.signal,
+      offset: pageOffset,
+    })
+      .then(({ products }) => {
+        if (active) setTextPage({ ...page, products })
+      })
+      .catch(error => {
+        if (active) setTextPage({
+          ...page,
+          error: error.name === 'AbortError' ? 'Search timed out. Please try again.'
+            : error instanceof TypeError ? 'Cannot reach the search server.' : error.message,
+        })
+      })
+      .finally(() => clearTimeout(timeout))
+    return () => {
+      active = false
+      clearTimeout(timeout)
+      controller.abort()
     }
-  }, [currentPage, totalPages])
+  }, [needsTextPage, location.key, pageOffset, query, gender, category, color, retryTextPage])
 
   const paginatedProducts = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE
-    const end = start + ITEMS_PER_PAGE
-
-    return products.slice(start, end)
-  }, [products, currentPage])
+    if (isPagedText) return products
+    return products.slice(pageOffset, pageOffset + ITEMS_PER_PAGE)
+  }, [products, isPagedText, pageOffset])
 
   const pageItems = useMemo(
     () => buildPageItems(currentPage, totalPages),
@@ -165,9 +191,9 @@ export default function ResultsPage() {
         : 'FASHION PRODUCT IMAGES DATASET'
 
   const appliedFilters = [
-    filters.gender && { label: 'Gender', value: filters.gender },
-    filters.category && { label: 'Category', value: filters.category },
-    filters.color && { label: 'Color', value: filters.color },
+    gender && { label: 'Gender', value: gender },
+    category && { label: 'Category', value: category },
+    color && { label: 'Color', value: color },
   ].filter(Boolean)
 
   const retryPath = isImageSearch ? '/search/image' : '/search/text'
@@ -175,7 +201,7 @@ export default function ResultsPage() {
   function goToPage(page) {
     const safePage = Math.min(Math.max(page, 1), totalPages)
 
-    setCurrentPage(safePage)
+    setPageSelection({ key: location.key, page: safePage })
 
     window.scrollTo({
       top: 0,
@@ -242,7 +268,7 @@ export default function ResultsPage() {
                 {isCatalogView ? 'DATASET 2 PRODUCTS' : 'MATCHED PIECES'}{' '}
                 <span>{count} {isCatalogView
                   ? (count === 1 ? 'CATALOG ITEM' : 'CATALOG ITEMS')
-                  : (count === 1 ? 'RESULT RETURNED' : 'RESULTS RETURNED')}</span>
+                  : (count === 1 ? 'RESULT' : 'RESULTS')}</span>
               </h2>
 
               <p>
@@ -265,6 +291,15 @@ export default function ResultsPage() {
               </p>
             </div>
 
+            {pageLoading && <p role="status">Loading products...</p>}
+            {pageError && (
+              <div role="alert" className="search-status search-status-error">
+                <span>{pageError}</span>
+                <button type="button" className="secondary-btn" onClick={() => setRetryTextPage(value => value + 1)}>
+                  RETRY PAGE
+                </button>
+              </div>
+            )}
             <div className="product-grid">
               {paginatedProducts.map((product, index) => (
                 <ProductCard

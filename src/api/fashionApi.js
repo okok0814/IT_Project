@@ -16,14 +16,16 @@ export async function searchByImage(file, topK = 8, { signal } = {}) {
   return readSearchResponse(response)
 }
 
-export async function searchByText(query, filters = {}, topK = 50, { signal } = {}) {
+export const TEXT_RESULTS_PER_PAGE = 8
+
+export async function searchByText(query, filters = {}, topK = 50, { signal, offset } = {}) {
   const response = await fetch(`${API_BASE_URL}/api/v1/search/text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: query.trim(), top_k: topK, ...filters }),
+    body: JSON.stringify({ query: query.trim(), top_k: topK, offset, ...filters }),
     signal,
   })
-  return readSearchResponse(response, { allowMetadata: !query.trim() })
+  return readSearchResponse(response, { allowMetadata: !query.trim(), paginated: offset !== undefined })
 }
 
 export async function getRelatedProducts(productId, topK = 8, { signal } = {}) {
@@ -31,7 +33,7 @@ export async function getRelatedProducts(productId, topK = 8, { signal } = {}) {
   return readSearchResponse(response)
 }
 
-async function readSearchResponse(response, { allowMetadata = false } = {}) {
+async function readSearchResponse(response, { allowMetadata = false, paginated = false } = {}) {
 
   let payload = null
 
@@ -59,6 +61,12 @@ async function readSearchResponse(response, { allowMetadata = false } = {}) {
     throw new Error('Backend returned invalid search results. Please try again.')
   }
 
+  if (paginated) {
+    if (!Number.isSafeInteger(payload.total) || payload.total < payload.data.length) {
+      throw new Error('Backend returned an invalid result count.')
+    }
+    return { products: payload.data, total: payload.total }
+  }
   return payload.data
 }
 

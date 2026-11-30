@@ -68,16 +68,22 @@ class FashionSearch:
                 self.metadata = ProductMetadata(self.metadata_path, self.ids)
 
     def search_text(self, query, top_k, filters):
+        results, _ = self.search_text_page(query, top_k, filters)
+        return results
+
+    def search_text_page(self, query, top_k, filters, offset=None):
         self._ensure_metadata()
         mask = self.metadata.mask(filters)
-        if not mask.any():
-            return []
+        total = int(mask.sum())
+        start = offset or 0
+        if start >= total:
+            return [], total
         if not query:
             # Filter-only browsing has deterministic ID ordering and no embedding score.
             order = self.metadata.id_order
-            positions = order[mask[order]][:top_k]
-            return [self._result(pos, None, include_metadata=True) for pos in positions]
-        return self._search_vector(self._embed_text(query), top_k, mask)
+            positions = order[mask[order]][start:start + top_k]
+            return [self._result(pos, None, include_metadata=True) for pos in positions], total
+        return self._search_vector(self._embed_text(query), top_k, mask, offset), total
 
     def related_products(self, product_id, top_k):
         positions = np.flatnonzero(self.ids == product_id)
@@ -112,7 +118,7 @@ class FashionSearch:
             result["match_type"] = "metadata" if score is None else "semantic"
         return result
 
-    def _search_vector(self, vector, top_k, mask=None):
+    def _search_vector(self, vector, top_k, mask=None, offset=None):
         import faiss
 
         vector = np.ascontiguousarray(vector, dtype=np.float32)
@@ -120,23 +126,24 @@ class FashionSearch:
         if vector.shape != (1, self.index.d) or not np.isfinite(vector).all() or norm <= 0:
             raise ValueError("Invalid query embedding")
         vector /= norm
-        # IndexFlat + IDSelectorArray computes exact scores only for eligible
-        # rows, keeping a top-k heap instead of sorting the entire catalog.
+        # Ranking the same set on every text page keeps tied scores in the same
+        # order across page boundaries.
+        rank_limit = top_k if offset is None else self.index.ntotal
         # The selector belongs to this call; concurrent filters cannot interfere.
         params = None
-        candidate_k = min(top_k, self.index.ntotal)
+        candidate_k = min(rank_limit, self.index.ntotal)
         if mask is not None and not mask.all():
             eligible = np.flatnonzero(mask).astype(np.int64)
             if not len(eligible):
                 return []
             selector = faiss.IDSelectorArray(eligible)
             params = faiss.SearchParameters(sel=selector)
-            candidate_k = min(top_k, len(eligible))
+            candidate_k = min(rank_limit, len(eligible))
         scores, positions = self.index.search(vector, candidate_k, params=params)
+        start = offset or 0
+        end = start + top_k
         results = []
-        for score, pos in zip(scores[0], positions[0]):
+        for score, pos in zip(scores[0][start:end], positions[0][start:end]):
             if pos >= 0 and (mask is None or mask[pos]):
                 results.append(self._result(pos, score, include_metadata=mask is not None))
-                if len(results) == top_k:
-                    break
         return results

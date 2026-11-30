@@ -166,8 +166,8 @@ def create_app(config=None, search_service=None):
         body = request.get_json()
         if not isinstance(body, dict):
             return error("Text search body must be a JSON object.", 400)
-        if set(body) - {"query", "top_k", *FILTER_FIELDS}:
-            return error("Supported fields are query, top_k, gender, category and color.", 400)
+        if set(body) - {"query", "top_k", "offset", *FILTER_FIELDS}:
+            return error("Supported fields are query, top_k, offset, gender, category and color.", 400)
         query = body.get("query", "")
         if not isinstance(query, str) or len(query) > 1000:
             return error("query must be a string of at most 1000 characters.", 400)
@@ -175,6 +175,9 @@ def create_app(config=None, search_service=None):
         top_k = body.get("top_k", 10)
         if type(top_k) is not int or not 1 <= top_k <= 50:
             return error("top_k must be an integer from 1 to 50.", 400)
+        offset = body.get("offset", 0)
+        if type(offset) is not int or offset < 0:
+            return error("offset must be a nonnegative integer.", 400)
         filters = {}
         for field in FILTER_FIELDS:
             value = body.get(field)
@@ -190,6 +193,14 @@ def create_app(config=None, search_service=None):
         try:
             key = ("text", query, top_k,
                    tuple((field, normalize_value(value, field)) for field, value in sorted(filters.items())))
+            if "offset" in body:
+                (data, total), status = cache.get_or_compute(
+                    (*key, offset),
+                    lambda: get_search_service().search_text_page(query, top_k, filters, offset),
+                )
+                response = jsonify(success=True, data=data, error=None, total=total)
+                response.headers["X-Search-Cache"] = status
+                return response
             return cached_success(key, lambda: get_search_service().search_text(query, top_k, filters))
         except (OSError, ImportError, ValueError):
             app.logger.exception("Text search configuration or data failure")

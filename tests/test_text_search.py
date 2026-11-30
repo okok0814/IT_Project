@@ -127,6 +127,40 @@ def test_filters_apply_before_top_k_and_rows_align(ranking_service):
     assert result[0]["color"] == "Off White"
 
 
+@pytest.mark.parametrize("query, category", [("shirt", "Shirts"), ("dress", "Dresses"), ("", "Shirts")])
+def test_text_pagination_crosses_fifty_without_duplicates(ranking_service, query, category):
+    service = ranking_service
+    service.ids = np.arange(100, 166).astype(str)
+    service.index.reset()
+    # Ties span page boundaries. Four otherwise identical products are filtered out.
+    service.index.add(np.tile(np.array([[1, 0]], dtype="float32"), (66, 1)))
+    write_metadata(service.metadata_path, [
+        {"product_id": pid, "gender": "Women", "category": category if i < 62 else "Shoes", "color": "Black"}
+        for i, pid in enumerate(service.ids)
+    ])
+    client = create_app({"TESTING": True}, service).test_client()
+
+    ids = []
+    for offset in range(0, 72, 8):
+        response = client.post("/api/v1/search/text", json={
+            "query": query, "category": category, "top_k": 8, "offset": offset,
+        })
+        assert response.status_code == 200
+        assert response.json["total"] == 62
+        assert len(response.json["data"]) == max(0, min(8, 62 - offset))
+        ids.extend(product["product_id"] for product in response.json["data"])
+    assert len(ids) == len(set(ids)) == 62
+    assert set(ids) == set(service.ids[:62])
+
+
+@pytest.mark.parametrize("offset", [-1, True, "8", None])
+def test_invalid_page_offset(client_service, offset):
+    client, service = client_service
+    response = client.post("/api/v1/search/text", json={"query": "shirt", "offset": offset})
+    assert response.status_code == 400
+    assert not service.calls
+
+
 def test_fewer_than_k_and_unknown_combination(ranking_service):
     result = ranking_service.search_text("shirt", 50, {"gender": "Women"})
     assert [r["product_id"] for r in result] == ["30", "40"]

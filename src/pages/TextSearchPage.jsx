@@ -5,7 +5,7 @@ import {
   colorOptions,
   genderOptions,
 } from '../data/filterOptions'
-import { searchByText } from '../api/fashionApi'
+import { searchByText, TEXT_RESULTS_PER_PAGE } from '../api/fashionApi'
 
 export default function TextSearchPage() {
   const navigate = useNavigate()
@@ -47,7 +47,10 @@ export default function TextSearchPage() {
 
     try {
       const filters = { gender, category, color }
-      const results = await searchByText(query, filters, 50, { signal: controller.signal })
+      const { products, total } = await searchByText(query, filters, TEXT_RESULTS_PER_PAGE, {
+        signal: controller.signal,
+        offset: 0,
+      })
 
       navigate('/results', {
         state: {
@@ -58,7 +61,8 @@ export default function TextSearchPage() {
             category,
             color,
           },
-          results,
+          results: products,
+          total,
         },
       })
     } catch (error) {
