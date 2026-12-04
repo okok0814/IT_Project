@@ -7,7 +7,7 @@ import pytest
 
 from src.backend.app import create_app
 from src.backend.metadata import ProductMetadata
-from src.backend.search import FashionSearch
+from src.backend.search import FashionSearch, TEXT_COSINE_CUTOFF
 
 
 class RecordingSearch:
@@ -163,10 +163,31 @@ def test_invalid_page_offset(client_service, offset):
 
 def test_fewer_than_k_and_unknown_combination(ranking_service):
     result = ranking_service.search_text("shirt", 50, {"gender": "Women"})
-    assert [r["product_id"] for r in result] == ["30", "40"]
+    assert [r["product_id"] for r in result] == ["30"]
     ranking_service._embed_text = lambda query: pytest.fail("No-match filters should not encode")
     assert ranking_service.search_text("shirt", 10, {"gender": "Women", "category": "Shoes"}) == []
     assert ranking_service.search_text("shirt", 10, {"color": "nonexistent"}) == []
+
+
+def test_text_cutoff_applies_before_paging_and_counting(ranking_service):
+    # One exact cutoff tie, one positive but weak match, and two qualifying products.
+    cosines = np.array([TEXT_COSINE_CUTOFF, 0.1, 0.7, 0.9], dtype="float32")
+    ranking_service.index.reset()
+    ranking_service.index.add(np.column_stack((cosines, np.sqrt(1 - cosines**2))))
+    client = create_app({"TESTING": True}, ranking_service).test_client()
+
+    def search(**fields):
+        response = client.post("/api/v1/search/text", json={"query": "shirt", **fields})
+        assert response.status_code == 200
+        return response.json
+
+    for offset, expected in [(0, ["40"]), (1, ["30"]), (2, []), (100, [])]:
+        body = search(top_k=1, offset=offset)
+        assert body["total"] == 2
+        assert [row["product_id"] for row in body["data"]] == expected
+    assert [row["product_id"] for row in search()["data"]] == ["40", "30"]
+    assert search(gender="Men", offset=0) == {"success": True, "data": [], "total": 0, "error": None}
+    assert search(query="", gender="Men", offset=0)["total"] == 2
 
 
 def test_filter_only_does_not_invent_scores(ranking_service):

@@ -147,8 +147,12 @@ ordering, `match_type: "metadata"`, and `similarity_score: null`; no embedding
 score is invented. The response envelope is the same as image search.
 
 With `offset` present, the response includes a top-level `total` for the number
-of indexed products eligible under the filters. Text ranks eligible products by
-similarity. The UI requests eight products per page, starting with `offset: 0`.
+of products matching the request across all pages. For a nonempty query, each
+product must satisfy the metadata filters and have a raw cosine score above
+0.28. The cutoff is applied before rounding scores or selecting a page. If no
+product qualifies, the response contains an empty array and a total of zero.
+For filter-only browsing, `total` counts all metadata matches. The UI requests
+eight products per page, starting with `offset: 0`.
 
 Metadata defaults to `styles.csv` next to the configured `IMAGE_DIR` directory.
 Set `METADATA_PATH` (or alias `FASHION_METADATA_PATH`) for another CSV. Accepted

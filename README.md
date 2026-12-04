@@ -23,7 +23,7 @@ Stop the application with `docker compose stop`. Next time, run `docker compose 
 | Feature | What to try | What to expect |
 | --- | --- | --- |
 | Image search | Choose **Search by Image**, upload the [sample JPG](data/d1/sample_images/10180.jpg), and select **Discover Matches**. | Up to eight products ranked by visual similarity. Uploads support still JPEG, PNG, and WebP images up to 10 MiB and 25 megapixels. |
-| Text search | Enter *white office shirt*, choose **Shirts** and **White**, then select **Discover**. | Every result matches the selected filters. The description ranks those products by similarity, with eight results per page. |
+| Text search | Enter *white office shirt*, choose **Shirts** and **White**, then select **Discover**. | Products must match the filters and score above 0.28 in cosine similarity to the description. Results appear in descending score order, eight per page. |
 | Filter-only browsing | Leave the description blank and choose a gender, category, or color. | Matching products appear in product ID order with a **Filter Match** label. |
 | Related products | Under **You May Also Like**, use **Pair with** to select a search result. | For a shirt, the system looks for bottoms or footwear within compatible catalog gender labels. A product with no eligible matches returns an empty list. |
 

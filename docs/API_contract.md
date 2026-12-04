@@ -18,6 +18,8 @@ This replaces the earlier draft that used a `status` field.
   must be nonempty. `top_k` accepts integers from 1 to 50 and defaults to 10.
   With a nonnegative integer `offset`, the response includes the total number of
   matching products in `total`. The UI requests eight at a time with offsets 0, 8, 16 and so on.
+  A nonempty query requires a raw cosine similarity above 0.28. Both the page
+  and its total use this cutoff together with the selected metadata filters.
 - Text results add metadata (`name`, `gender`, `category`, `color`, `usage`,
   `master_category`, `sub_category`) and `match_type: "semantic"`.
   Filters use case-insensitive exact AND matching before selecting top-k.

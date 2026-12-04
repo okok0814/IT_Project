@@ -1280,6 +1280,24 @@ small,
   font-size: 11px;
 }
 
+.pagination-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #171217;
+}
+
+.pagination-jump input {
+  width: 6rem;
+  padding: 8px 10px;
+  border: 1px solid rgba(20, 16, 20, .28);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .9);
+  color: inherit;
+  font-size: 16px;
+}
+
 .pagination {
   display: flex;
   flex-wrap: wrap;

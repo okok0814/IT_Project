@@ -438,6 +438,28 @@ export default function ResultsPage() {
                   &gt;
                 </button>
               </div>
+              <form
+                className="pagination-jump"
+                key={location.key + '-' + currentPage}
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  goToPage(event.currentTarget.elements.pageNumber.valueAsNumber)
+                }}
+              >
+                <label htmlFor="page-number">Go to page</label>
+                <input
+                  id="page-number"
+                  name="pageNumber"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={totalPages}
+                  step={1}
+                  required
+                  placeholder={`1–${totalPages}`}
+                />
+                <button type="submit" className="pagination-btn">Go</button>
+              </form>
             </nav>
           )}
         </>

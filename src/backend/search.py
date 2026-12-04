@@ -9,6 +9,10 @@ from .metadata import ProductMetadata
 from .related import COMPLEMENTARY_CATEGORIES, COMPATIBLE_GENDERS
 
 
+# Raw cosine cutoff for text queries against the runtime-v1 FashionCLIP image index.
+TEXT_COSINE_CUTOFF = 0.28
+
+
 class ProductNotFoundError(LookupError):
     pass
 
@@ -74,16 +78,26 @@ class FashionSearch:
     def search_text_page(self, query, top_k, filters, offset=None):
         self._ensure_metadata()
         mask = self.metadata.mask(filters)
-        total = int(mask.sum())
         start = offset or 0
-        if start >= total:
-            return [], total
+        if not mask.any():
+            return [], 0
         if not query:
             # Filter-only browsing has deterministic ID ordering and no embedding score.
             order = self.metadata.id_order
             positions = order[mask[order]][start:start + top_k]
-            return [self._result(pos, None, include_metadata=True) for pos in positions], total
-        return self._search_vector(self._embed_text(query), top_k, mask, offset), total
+            return [self._result(pos, None, include_metadata=True) for pos in positions], int(mask.sum())
+
+        vector = self._unit_query(self._embed_text(query))
+        # For inner product, FAISS range_search returns every score strictly above the cutoff.
+        _, scores, positions = self.index.range_search(vector, TEXT_COSINE_CUTOFF)
+        keep = mask[positions]
+        scores, positions = scores[keep], positions[keep]
+        total = len(positions)
+        if start >= total:
+            return [], total
+        # Break equal scores by catalog row so page boundaries are repeatable.
+        page = np.lexsort((positions, -scores))[start:start + top_k]
+        return [self._result(positions[i], scores[i], include_metadata=True) for i in page], total
 
     def related_products(self, product_id, top_k):
         positions = np.flatnonzero(self.ids == product_id)
@@ -118,32 +132,30 @@ class FashionSearch:
             result["match_type"] = "metadata" if score is None else "semantic"
         return result
 
-    def _search_vector(self, vector, top_k, mask=None, offset=None):
-        import faiss
-
+    def _unit_query(self, vector):
         vector = np.ascontiguousarray(vector, dtype=np.float32)
         norm = np.linalg.norm(vector)
         if vector.shape != (1, self.index.d) or not np.isfinite(vector).all() or norm <= 0:
             raise ValueError("Invalid query embedding")
-        vector /= norm
-        # Ranking the same set on every text page keeps tied scores in the same
-        # order across page boundaries.
-        rank_limit = top_k if offset is None else self.index.ntotal
+        return vector / norm
+
+    def _search_vector(self, vector, top_k, mask=None):
+        import faiss
+
+        vector = self._unit_query(vector)
         # The selector belongs to this call; concurrent filters cannot interfere.
         params = None
-        candidate_k = min(rank_limit, self.index.ntotal)
+        candidate_k = min(top_k, self.index.ntotal)
         if mask is not None and not mask.all():
             eligible = np.flatnonzero(mask).astype(np.int64)
             if not len(eligible):
                 return []
             selector = faiss.IDSelectorArray(eligible)
             params = faiss.SearchParameters(sel=selector)
-            candidate_k = min(rank_limit, len(eligible))
+            candidate_k = min(top_k, len(eligible))
         scores, positions = self.index.search(vector, candidate_k, params=params)
-        start = offset or 0
-        end = start + top_k
         results = []
-        for score, pos in zip(scores[0][start:end], positions[0][start:end]):
+        for score, pos in zip(scores[0], positions[0]):
             if pos >= 0 and (mask is None or mask[pos]):
                 results.append(self._result(pos, score, include_metadata=mask is not None))
         return results

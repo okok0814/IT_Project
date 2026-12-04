@@ -19,6 +19,7 @@ from PIL import Image
 from werkzeug.serving import make_server
 
 from src.backend.app import ROOT, create_app
+from src.backend.search import TEXT_COSINE_CUTOFF
 
 CASES = [
     {"query": "black shirt"},
@@ -83,30 +84,33 @@ def verify_api(app, base, output, metadata_path):
         result = body["data"]
         filters = {key: " ".join(payload[key].split()).casefold() for key in ["gender", "category", "color"] if payload.get(key) and payload[key].strip()}
         eligible = [pid for pid in ids if all(oracle[pid][key].casefold() == value for key, value in filters.items())]
-        expected_count = min(payload["top_k"], len(eligible))
-        assert len(result) == expected_count
+        match_count = len(eligible)
         result_ids = [row["product_id"] for row in result]
         assert len(set(result_ids)) == len(result_ids)
         for row in result:
             assert row["product_id"] in eligible
             assert all(row[key] == oracle[row["product_id"]][key] for key in ["gender", "category", "color"])
         query = " ".join(payload.get("query", "").split())
-        if query and result:
+        if query and eligible:
             service = app.extensions["search_service"]
             q = service._embed_text(query).reshape(-1)
             q /= np.linalg.norm(q)
             positions = [id_to_pos[pid] for pid in eligible]
             scores = vectors[positions] @ q
+            match_count = int(np.count_nonzero(scores > TEXT_COSINE_CUTOFF))
             actual_scores = [row["similarity_score"] for row in result]
             assert actual_scores == sorted(actual_scores, reverse=True)
             for row in result:
+                assert row["similarity_score"] >= TEXT_COSINE_CUTOFF  # API rounds to six decimals.
                 assert abs(row["similarity_score"] - float(vectors[id_to_pos[row["product_id"]]] @ q)) < 2e-5
             # Ties may be ordered differently; no strictly higher-scoring eligible ID may be omitted.
-            higher_ids = {eligible[i] for i in np.flatnonzero(scores > actual_scores[-1] + 2e-5)}
-            assert higher_ids <= set(result_ids)
+            if result:
+                higher_ids = {eligible[i] for i in np.flatnonzero(scores > actual_scores[-1] + 2e-5)}
+                assert higher_ids <= set(result_ids)
         elif not query:
             assert result_ids == sorted(eligible)[:payload["top_k"]]
             assert all(row["similarity_score"] is None and row["match_type"] == "metadata" for row in result)
+        assert len(result) == min(payload["top_k"], match_count)
         thumbnails = [requests.get(base + row["image_url"], timeout=20).status_code for row in result]
         assert all(status == 200 for status in thumbnails)
         records.append({"request": payload, "route": route, "status": response.status_code,
