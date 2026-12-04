@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import ProductCard from '../components/ProductCard'
 import { getRelatedProducts, searchByText, TEXT_RESULTS_PER_PAGE } from '../api/fashionApi'
-import { textSearchDemoCatalog } from '../data/textSearchDemoCatalog'
 
 const ITEMS_PER_PAGE = TEXT_RESULTS_PER_PAGE
 const RECOMMENDATION_LIMIT = 8
@@ -88,6 +87,23 @@ export default function ResultsPage() {
   const isImageSearch = searchType === 'image'
   const isTextSearch = searchType === 'text'
   const isCatalogView = !hasSearchResults
+  const [catalog, setCatalog] = useState(null)
+  const [catalogFailed, setCatalogFailed] = useState(false)
+
+  useEffect(() => {
+    if (!isCatalogView || catalog) return
+    let active = true
+    setCatalogFailed(false)
+    import('../data/textSearchDemoCatalog')
+      .then(({ textSearchDemoCatalog }) => {
+        if (active) setCatalog(textSearchDemoCatalog)
+      })
+      .catch(() => {
+        if (active) setCatalogFailed(true)
+      })
+    return () => { active = false }
+  }, [isCatalogView, catalog])
+
   const textTotal = location.state?.total
   const isPagedText = isTextSearch && hasSearchResults && Number.isSafeInteger(textTotal)
   const [pageSelection, setPageSelection] = useState(null)
@@ -102,7 +118,7 @@ export default function ResultsPage() {
   const pageError = needsTextPage ? pageResponse?.error : ''
   const products = needsTextPage
     ? pageResponse?.products ?? []
-    : hasSearchResults ? apiResults : textSearchDemoCatalog
+    : hasSearchResults ? apiResults : catalog ?? []
   const count = isPagedText ? textTotal : products.length
   const totalPages = Math.max(1, Math.ceil(count / ITEMS_PER_PAGE))
 
@@ -207,6 +223,17 @@ export default function ResultsPage() {
       top: 0,
       behavior: 'smooth',
     })
+  }
+
+  if (isCatalogView && !catalog) {
+    return catalogFailed ? (
+      <div className="search-status search-status-error" role="alert">
+        <span>Could not load the product catalog.</span>
+        <button type="button" className="secondary-btn" onClick={() => window.location.reload()}>
+          RELOAD CATALOG
+        </button>
+      </div>
+    ) : <p role="status">Loading the product catalog...</p>
   }
 
   return (

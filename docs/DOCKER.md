@@ -8,8 +8,8 @@ GitHub's reported sizes and SHA256 hashes match the setup manifest; every public
 download URL returned HTTP 200. Evidence: [asset metadata](../logs/20261117-runtime-release/assets.json)
 and [public URL verification](../logs/20261117-runtime-release/verified.json).
 
-Publication did not commit or push the local setup code or manifest. Those changes
-must also reach the repository before a fresh clone includes automatic setup.
+The setup service reads the download locations and checksums from
+[`deploy/runtime-manifest.json`](../deploy/runtime-manifest.json).
 On **18 November 2026 (Vietnam time)**, the full application passed **9/9 deployment
 check groups** at `http://localhost:8081`, including real model inference and
 Chrome desktop/mobile flows. The separate Compose project `fashion-search-check`

@@ -33,16 +33,7 @@ export default function ImageSearchPage() {
     }
 
     setSelectedFile(file)
-
-    const newPreviewUrl = URL.createObjectURL(file)
-
-    setPreviewUrl((oldPreviewUrl) => {
-      if (oldPreviewUrl) {
-        URL.revokeObjectURL(oldPreviewUrl)
-      }
-
-      return newPreviewUrl
-    })
+    setPreviewUrl(URL.createObjectURL(file))
   }
 
   function chooseFile(event) {
@@ -79,13 +70,7 @@ export default function ImageSearchPage() {
     setSelectedFile(null)
     setError('')
 
-    setPreviewUrl((oldPreviewUrl) => {
-      if (oldPreviewUrl) {
-        URL.revokeObjectURL(oldPreviewUrl)
-      }
-
-      return ''
-    })
+    setPreviewUrl('')
 
     if (inputRef.current) {
       inputRef.current.value = ''

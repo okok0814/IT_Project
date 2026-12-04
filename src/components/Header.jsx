@@ -28,13 +28,7 @@ function Header() {
           onClick={goHome}
           aria-label="KAYKAYMYDU home"
         >
-        
-        <img
-        className="header-logo" 
-        src={logo2Black} 
-        alt="KAYKAYMYDU"
-        />
-        
+          <img className="header-logo" src={logo2Black} alt="KAYKAYMYDU" />
         </button>
       </div>
 

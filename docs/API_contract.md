@@ -14,8 +14,10 @@ This replaces the earlier draft that used a `status` field.
 - Product: `{ "product_id": string, "image_url": string, "similarity_score": number }`.
 - Relative image URLs resolve through the backend or the Vite `/dataset2` proxy.
 - `POST /search/text` and `POST /api/v1/search/text` accept JSON with flat fields
-  `query`, `top_k`, `gender`, `category`, `color`. At least query or one filter
-  must be nonempty. `top_k` is an integer (1–50, default 10; UI sends 50).
+  `query`, `top_k`, `offset`, `gender`, `category`, and `color`. At least the query or one filter
+  must be nonempty. `top_k` accepts integers from 1 to 50 and defaults to 10.
+  With a nonnegative integer `offset`, the response includes the total number of
+  matching products in `total`. The UI requests eight at a time with offsets 0, 8, 16 and so on.
 - Text results add metadata (`name`, `gender`, `category`, `color`, `usage`,
   `master_category`, `sub_category`) and `match_type: "semantic"`.
   Filters use case-insensitive exact AND matching before selecting top-k.

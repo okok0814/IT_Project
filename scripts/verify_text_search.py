@@ -174,8 +174,9 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                 context = browser.new_context(**options)
                 try:
                     page = context.new_page()
+                    page.set_default_navigation_timeout(120000)
                     page.on("pageerror", lambda exc: errors.append(str(exc)))
-                    page.goto(frontend + "/search/text")
+                    page.goto(frontend + "/search/text", wait_until="domcontentloaded")
                     page.locator("#query").fill("summer dress")
                     page.get_by_label("Gender", exact=True).select_option("Women")
                     page.get_by_label("Category", exact=True).select_option("Dresses")
@@ -188,17 +189,20 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                     expect(page.get_by_role("button", name="SEARCHING...")).to_be_disabled()
                     capture_demo(page)
                     request_json = pending[0].request.post_data_json
-                    assert request_json == {"query": "summer dress", "top_k": 50, "gender": "Women", "category": "Dresses", "color": "Red"}
+                    assert request_json == {"query": "summer dress", "top_k": 8, "offset": 0,
+                                            "gender": "Women", "category": "Dresses", "color": "Red"}
                     requests_seen.append(request_json)
                     with page.expect_response("**/api/v1/search/text") as response_info:
                         pending[0].continue_()
-                    results = response_info.value.json()["data"]
+                    payload = response_info.value.json()
+                    results, total = payload["data"], payload["total"]
                     page.unroute("**/api/v1/search/text")
                     page.wait_for_url("**/results")
                     assert results and all(row["gender"] == "Women" and row["category"] == "Dresses" and row["color"] == "Red" for row in results)
                     expect(page.locator(".product-grid .product-card")).to_have_count(min(8, len(results)))
                     expect(page.get_by_label("Applied filters")).to_contain_text("Women")
-                    expect(page.locator(".result-count")).to_contain_text(str(len(results)))
+                    expect(page.locator(".results-heading h2 span")).to_have_text(
+                        f"{total} RESULT" if total == 1 else f"{total} RESULTS")
                     for image in page.locator(".product-grid .product-image").all():
                         image.scroll_into_view_if_needed()
                         expect(image).to_have_js_property("complete", True)
@@ -207,17 +211,22 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                     page.evaluate("window.scrollTo(0,0)")
                     page.screenshot(path=str(output / "text-desktop.png"), full_page=True)
                     capture_demo(page)
-                    if len(results) > 8:
-                        first_ids = page.locator(".product-grid .product-id").all_text_contents()
-                        page.get_by_role("button", name="Next page", exact=True).click()
-                        assert page.locator(".product-grid .product-id").all_text_contents() != first_ids
-                        checks.append("Pagination operates on returned top-k results")
+                    if total > 8:
+                        with page.expect_response("**/api/v1/search/text") as next_page:
+                            page.get_by_role("button", name="Next page", exact=True).click()
+                        assert next_page.value.request.post_data_json == {**request_json, "offset": 8}
+                        next_ids = [row["product_id"] for row in next_page.value.json()["data"]]
+                        assert len(next_ids) == min(8, total - 8)
+                        assert set(next_ids).isdisjoint(row["product_id"] for row in results)
+                        expect(page.locator(".product-grid .product-id")).to_have_text(
+                            [f"ID: {pid}" for pid in next_ids])
+                        checks.append("Next page keeps the filters and displays the next ranked products")
                     page.set_viewport_size({"width": 390, "height": 844})
                     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                     page.screenshot(path=str(output / "text-mobile.png"), full_page=True)
                     checks.append("Mobile results fit viewport")
                     page.set_viewport_size({"width": 1280, "height": 900})
-                    page.goto(frontend + "/search/text")
+                    page.goto(frontend + "/search/text", wait_until="domcontentloaded")
                     page.get_by_role("button", name="CLEAR", exact=True).click()
                     expect(page.get_by_role("button", name="DISCOVER", exact=True)).to_be_disabled()
                     page.get_by_label("Category", exact=True).select_option("Backpacks")
@@ -229,7 +238,7 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                     expect(page.locator(".product-grid .meter")).to_have_count(0)
                     capture_demo(page)
                     checks.append("Filter-only selection sends empty query and displays no invented score")
-                    page.goto(frontend + "/search/text")
+                    page.goto(frontend + "/search/text", wait_until="domcontentloaded")
                     page.get_by_label("Gender", exact=True).select_option("Boys")
                     page.get_by_label("Category", exact=True).select_option("Lipstick")
                     page.get_by_label("Color", exact=True).select_option("Gold")
@@ -240,6 +249,7 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                     capture_demo(page)
                     page.get_by_role("button", name="TRY ANOTHER SEARCH").click()
                     checks.append("Impossible filter combination returns empty results and retries text search")
+                    page.locator("#query").fill("white shirt")
                     page.route("**/api/v1/search/text", lambda route: route.fulfill(status=503, json={"success": False, "data": None, "error": "Text search unavailable"}))
                     page.get_by_role("button", name="DISCOVER", exact=True).click()
                     expect(page.get_by_role("alert")).to_contain_text("Text search unavailable")
@@ -250,7 +260,7 @@ def verify_browser(base, output, node, record_video, record_demo=False):
                     expect(page.get_by_role("alert")).to_contain_text("invalid search results")
                     page.unroute("**/api/v1/search/text")
                     checks.append("503 and malformed response show errors with retry enabled (simulated responses)")
-                    page.goto(frontend + "/search/image")
+                    page.goto(frontend + "/search/image", wait_until="domcontentloaded")
                     page.locator('input[type="file"]').set_input_files(str(ROOT / "data/d1/sample_images/10180.jpg"))
                     capture_demo(page)
                     page.get_by_role("button", name="DISCOVER MATCHES").click()

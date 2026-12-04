@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   categoryOptions,
@@ -19,10 +19,7 @@ export default function TextSearchPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const hasSearchInput = useMemo(
-    () => Boolean(query.trim() || gender || category || color),
-    [query, gender, category, color],
-  )
+  const hasSearchInput = Boolean(query.trim() || gender || category || color)
 
   function clearForm() {
     setQuery('')
@@ -56,11 +53,7 @@ export default function TextSearchPage() {
         state: {
           searchType: 'text',
           query: query.trim(),
-          filters: {
-            gender,
-            category,
-            color,
-          },
+          filters,
           results: products,
           total,
         },

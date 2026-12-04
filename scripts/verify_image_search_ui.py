@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from src.backend.app import create_app
+from src.backend.search import FashionSearch
 
 
 def main():
@@ -20,6 +21,8 @@ def main():
     output = Path(args.output_dir) if args.output_dir else Path("notebooks/logs") / (datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ") + "-browser")
     output.mkdir(parents=True, exist_ok=True)
     app = create_app({"IMAGE_DIR": args.image_dir})
+    # Start the browser flow with the model loaded, as it is after Docker readiness.
+    app.extensions["search_service"] = FashionSearch(app.config)
     server = make_server("127.0.0.1", 5000, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -28,9 +31,10 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(channel=args.channel, headless=True)
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
+            page.set_default_navigation_timeout(120000)
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
-            page.goto("http://localhost:5173/search/image")
+            page.goto("http://localhost:5173/search/image", wait_until="domcontentloaded")
             upload = page.locator('input[type="file"]')
             button = page.get_by_role("button", name="DISCOVER MATCHES")
             expect(button).to_be_disabled()
@@ -46,9 +50,14 @@ def main():
             checks.append("Corrupt image shows server error and allows retry")
             upload.set_input_files(str(Path("data/d1/sample_images/10180.jpg").resolve()))
             expect(page.locator(".image-preview")).to_be_visible()
-            button.click()
+            pending = []
+            page.route("**/api/v1/search/image", lambda route: pending.append(route))
+            with page.expect_request("**/api/v1/search/image"):
+                button.click()
             expect(page.get_by_role("status")).to_contain_text("Finding similar products")
             expect(page.get_by_role("button", name="SEARCHING")).to_be_disabled()
+            pending[0].continue_()
+            page.unroute("**/api/v1/search/image")
             page.wait_for_url("**/results", timeout=120000)
             expect(page.locator(".product-grid .product-card")).to_have_count(8)
             for img in page.locator(".product-grid .product-image").all():
@@ -56,7 +65,7 @@ def main():
                 expect(img).to_be_visible()
                 expect(img).to_have_js_property("complete", True)
                 assert img.evaluate("img => img.naturalWidth > 0")
-            expect(page.locator(".result-count")).to_have_text("8 ITEMS FOUND")
+            expect(page.locator(".results-heading h2 span")).to_have_text("8 RESULTS")
             expect(page.locator(".related-section")).to_be_visible()
             checks.append("Real upload through teammate API helper, loading state, eight ranked results and working thumbnails")
             page.evaluate("window.scrollTo(0, 0)")
@@ -65,7 +74,7 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(output / "mobile.png"), full_page=True)
             checks.append("Mobile results fit viewport")
-            page.goto("http://localhost:5173/search/image")
+            page.goto("http://localhost:5173/search/image", wait_until="domcontentloaded")
             upload.set_input_files(str(Path("data/d1/sample_images/10180.jpg").resolve()))
             page.get_by_role("button", name="Remove selected image").click()
             expect(button).to_be_disabled()
