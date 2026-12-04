@@ -11,6 +11,7 @@ from .related import COMPLEMENTARY_CATEGORIES, COMPATIBLE_GENDERS
 
 # Raw cosine cutoff for text queries against the runtime-v1 FashionCLIP image index.
 TEXT_COSINE_CUTOFF = 0.28
+IMAGE_COSINE_CUTOFF = 0.65
 
 
 class ProductNotFoundError(LookupError):
@@ -49,13 +50,19 @@ class FashionSearch:
         self.metadata = None
         self.metadata_lock = Lock()
 
-    def search(self, image, top_k):
+    def _embed_image(self, image):
         import torch
 
         with self.lock, torch.inference_mode():
             inputs = self.processor(images=image, return_tensors="pt").to(self.device)
-            vector = self.model.get_image_features(**inputs).float().cpu().numpy()
-        return self._search_vector(vector, top_k)
+            return self.model.get_image_features(**inputs).float().cpu().numpy()
+
+    def search(self, image, top_k=None):
+        vector = self._embed_image(image)
+        if top_k is not None:
+            return self._search_vector(vector, top_k)
+        positions, scores = self._ranked_matches(vector, IMAGE_COSINE_CUTOFF)
+        return [self._result(pos, score) for pos, score in zip(positions, scores)]
 
     def _embed_text(self, query):
         import torch
@@ -87,17 +94,19 @@ class FashionSearch:
             positions = order[mask[order]][start:start + top_k]
             return [self._result(pos, None, include_metadata=True) for pos in positions], int(mask.sum())
 
-        vector = self._unit_query(self._embed_text(query))
-        # For inner product, FAISS range_search returns every score strictly above the cutoff.
-        _, scores, positions = self.index.range_search(vector, TEXT_COSINE_CUTOFF)
-        keep = mask[positions]
-        scores, positions = scores[keep], positions[keep]
-        total = len(positions)
-        if start >= total:
-            return [], total
-        # Break equal scores by catalog row so page boundaries are repeatable.
-        page = np.lexsort((positions, -scores))[start:start + top_k]
-        return [self._result(positions[i], scores[i], include_metadata=True) for i in page], total
+        positions, scores = self._ranked_matches(self._embed_text(query), TEXT_COSINE_CUTOFF, mask)
+        page = slice(start, start + top_k)
+        return [self._result(pos, score, include_metadata=True)
+                for pos, score in zip(positions[page], scores[page])], len(positions)
+
+    def _ranked_matches(self, vector, cutoff, mask=None):
+        # IndexFlatIP range search uses a strict lower bound on normalized inner products.
+        _, scores, positions = self.index.range_search(self._unit_query(vector), cutoff)
+        if mask is not None:
+            keep = mask[positions]
+            scores, positions = scores[keep], positions[keep]
+        order = np.lexsort((positions, -scores))
+        return positions[order], scores[order]
 
     def related_products(self, product_id, top_k):
         positions = np.flatnonzero(self.ids == product_id)
@@ -123,10 +132,14 @@ class FashionSearch:
         return results
 
     def _result(self, position, score, include_metadata=False):
-        result = {"product_id": str(self.ids[position]),
-                  "image_url": f"/dataset2/images/{quote(str(self.ids[position]), safe='')}.jpg",
-                  "similarity_score": None if score is None else round(float(np.clip(score, -1, 1)), 6)}
+        product_id = str(self.ids[position])
+        cosine = None if score is None else max(-1.0, min(1.0, float(score)))
+        result = {"product_id": product_id,
+                  "image_url": f"/dataset2/images/{quote(product_id, safe='')}.jpg",
+                  "similarity_score": cosine}
         if include_metadata:
+            if cosine is not None:
+                result["similarity_score"] = round(cosine, 6)
             result.update(self.metadata.rows[position])
             result["name"] = result["name"] or f"Product {self.ids[position]}"
             result["match_type"] = "metadata" if score is None else "semantic"

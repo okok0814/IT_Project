@@ -5,6 +5,7 @@ import { getRelatedProducts, searchByText, TEXT_RESULTS_PER_PAGE } from '../api/
 
 const ITEMS_PER_PAGE = TEXT_RESULTS_PER_PAGE
 const RECOMMENDATION_LIMIT = 8
+const IMAGE_COSINE_CUTOFF = 0.65
 
 function buildPageItems(currentPage, totalPages) {
   if (totalPages <= 10) {
@@ -167,9 +168,9 @@ export default function ResultsPage() {
   const [selectedProductId, setSelectedProductId] = useState('')
   const [retryRelated, setRetryRelated] = useState(0)
   const [related, setRelated] = useState({ sourceId: '', status: 'idle', products: [], error: '' })
-  const sourceProductId = hasSearchResults && products.length
-    ? (products.some(product => product.product_id === selectedProductId)
-      ? selectedProductId : products[0].product_id)
+  const sourceProductId = hasSearchResults && paginatedProducts.length
+    ? (paginatedProducts.some(product => product.product_id === selectedProductId)
+      ? selectedProductId : paginatedProducts[0].product_id)
     : ''
 
   useEffect(() => {
@@ -252,7 +253,7 @@ export default function ResultsPage() {
 
           {isImageSearch && uploadedImageName && (
             <p>
-              Results returned for <strong>{uploadedImageName}</strong>.
+              Products with cosine similarity above {IMAGE_COSINE_CUTOFF} to <strong>{uploadedImageName}</strong>.
             </p>
           )}
 
@@ -277,7 +278,7 @@ export default function ResultsPage() {
 
           <h2>No products matched the current search.</h2>
 
-          <p>Try changing the query or selecting fewer filters.</p>
+          <p>{isImageSearch ? 'Try another photo of the item.' : 'Try changing the query or selecting fewer filters.'}</p>
 
           <button
             type="button"
@@ -332,6 +333,7 @@ export default function ResultsPage() {
                 <ProductCard
                   key={product.product_id ?? product.id ?? `${currentPage}-${index}`}
                   product={product}
+                  cosineCutoff={isImageSearch ? IMAGE_COSINE_CUTOFF : undefined}
                 />
               ))}
             </div>
@@ -482,7 +484,7 @@ export default function ResultsPage() {
             <label htmlFor="related-source">Pair with</label>
             <select id="related-source" value={sourceProductId}
               onChange={event => setSelectedProductId(event.target.value)}>
-              {products.map(product => (
+              {paginatedProducts.map(product => (
                 <option key={product.product_id} value={product.product_id}>
                   {product.name || `Product ${product.product_id}`} ({product.product_id})
                 </option>

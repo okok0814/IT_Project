@@ -1,11 +1,10 @@
 // Same-origin Vite proxy by default; an explicit backend URL works for deployment.
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 
-export async function searchByImage(file, topK = 8, { signal } = {}) {
+export async function searchByImage(file, { signal } = {}) {
   const formData = new FormData()
 
   formData.append('image', file)
-  formData.append('top_k', String(topK))
 
   const response = await fetch(`${API_BASE_URL}/api/v1/search/image`, {
     method: 'POST',

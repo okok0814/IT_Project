@@ -89,7 +89,7 @@ export default function ImageSearchPage() {
     const timeout = setTimeout(() => controller.abort(), 120000)
 
     try {
-      const results = await searchByImage(selectedFile, 8, { signal: controller.signal })
+      const results = await searchByImage(selectedFile, { signal: controller.signal })
 
       navigate('/results', {
         state: {

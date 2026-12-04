@@ -1,11 +1,14 @@
 import io
 from pathlib import Path
 
+import faiss
+import numpy as np
 import pytest
 from PIL import Image
 from werkzeug.datastructures import MultiDict
 
 from src.backend.app import MAX_IMAGE_BYTES, create_app
+from src.backend.search import FashionSearch
 
 
 class RecordingSearch:
@@ -40,6 +43,29 @@ def assert_error(response, status, service):
     assert response.json["data"] is None
     assert isinstance(response.json["error"], str)
     assert not service.calls  # Reject before inference.
+
+
+def test_upload_returns_all_strict_cosine_matches_in_order():
+    # The first component is the exact cosine with our normalized query [1, 0].
+    just_above = np.nextafter(np.float32(0.5), np.float32(1))
+    cosines = np.array([0.5, just_above, 0.49, *([0.8] * 61), 1], dtype=np.float32)
+    service = FashionSearch.__new__(FashionSearch)
+    service.index = faiss.IndexFlatIP(2)
+    service.index.add(np.column_stack((cosines, np.sqrt(1 - cosines**2))))
+    service.ids = np.arange(len(cosines)).astype(str)
+    service._embed_image = lambda image: np.array([[2, 0]], dtype=np.float32)
+    app = create_app({"TESTING": True}, service)
+    client = app.test_client()
+    data = post(client).json["data"]
+    assert [row["product_id"] for row in data] == [str(i) for i in [64, *range(3, 64), 1]]
+    assert all(row["similarity_score"] > 0.5 for row in data)
+    assert data[-1]["similarity_score"] == float(just_above)
+    assert post(client).headers["X-Search-Cache"] == "HIT"
+    assert len(post(client, top_k="8").json["data"]) == 8
+    service._embed_image = lambda image: np.array([[-1, 0]], dtype=np.float32)
+    assert post(client, content=image_bytes(size=(16, 16))).json == {
+        "success": True, "data": [], "error": None,
+    }
 
 
 @pytest.mark.parametrize("fmt,ext,mime,mode", [

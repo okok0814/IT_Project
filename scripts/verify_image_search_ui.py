@@ -56,7 +56,8 @@ def main():
                 button.click()
             expect(page.get_by_role("status")).to_contain_text("Finding similar products")
             expect(page.get_by_role("button", name="SEARCHING")).to_be_disabled()
-            pending[0].continue_()
+            with page.expect_response("**/api/v1/search/image", timeout=120000) as search_response:
+                pending[0].continue_()
             page.unroute("**/api/v1/search/image")
             page.wait_for_url("**/results", timeout=120000)
             expect(page.locator(".product-grid .product-card")).to_have_count(8)
@@ -65,9 +66,22 @@ def main():
                 expect(img).to_be_visible()
                 expect(img).to_have_js_property("complete", True)
                 assert img.evaluate("img => img.naturalWidth > 0")
-            expect(page.locator(".results-heading h2 span")).to_have_text("8 RESULTS")
+            matches = search_response.value.json()["data"]
+            scores = [row["similarity_score"] for row in matches]
+            assert len(matches) > 8 and min(scores) > 0.5 and scores == sorted(scores, reverse=True)
+            expect(page.locator(".results-heading h2 span")).to_have_text(f"{len(matches)} RESULTS")
+            last_page = (len(matches) + 7) // 8
+            page.get_by_label("Go to page").fill(str(last_page))
+            page.get_by_role("button", name="Go", exact=True).click()
+            last_rows = matches[8 * (last_page - 1):]
+            expect(page.locator(".product-grid .product-id")).to_have_text([
+                f"ID: {row['product_id']}" for row in last_rows
+            ])
+            expect(page.locator("#related-source option")).to_have_count(len(last_rows))
+            page.get_by_label("Go to page").fill("1")
+            page.get_by_role("button", name="Go", exact=True).click()
             expect(page.locator(".related-section")).to_be_visible()
-            checks.append("Real upload through teammate API helper, loading state, eight ranked results and working thumbnails")
+            checks.append(f"Real upload returned {len(matches)} scores above 0.5 across {last_page} pages, with working thumbnails and last-page navigation")
             page.evaluate("window.scrollTo(0, 0)")
             page.screenshot(path=str(output / "desktop.png"), full_page=True)
             page.set_viewport_size({"width": 390, "height": 844})

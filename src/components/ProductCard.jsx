@@ -1,7 +1,12 @@
 import { buildBackendImageUrl } from '../api/fashionApi'
 import { useState } from 'react'
 
-export default function ProductCard({ product }) {
+function formatCosine(score, cutoff) {
+  const rounded = score.toFixed(3)
+  return score > cutoff && Number(rounded) === cutoff ? `>${rounded}` : rounded
+}
+
+export default function ProductCard({ product, cosineCutoff }) {
   const [failedImage, setFailedImage] = useState('')
 
   const isImageApiResult = Number.isFinite(product.similarity_score)
@@ -37,7 +42,7 @@ export default function ProductCard({ product }) {
       : 'VISUAL MATCH'
 
   const scoreValue = isFilterOnly ? '—' : isImageApiResult
-    ? rawScore.toFixed(3)
+    ? formatCosine(rawScore, cosineCutoff)
     : `${scorePercent}%`
 
   return (

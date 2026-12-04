@@ -24,13 +24,15 @@ Send `multipart/form-data`:
 | Field | Type | Rule |
 | --- | --- | --- |
 | image | file | Exactly one file, required |
-| top_k | integer | Optional; default 10; range 1–50 |
+| top_k | integer | Optional. Values from 1 to 50 request a fixed number of nearest products. |
 
 Only these fields are accepted by image search. Metadata filters are supported
 by the text-search endpoint described below.
 
-The integrated frontend explicitly sends `top_k=8`, preserving the teammate's
-layout. The backend default remains 10 when the field is omitted.
+With only the image field, the backend returns every product with raw cosine
+similarity strictly above 0.5, highest first. Equal scores use catalog row order.
+The frontend uploads the image once and displays eight matches per page.
+An image with no qualifying products returns HTTP 200 with `data: []`.
 
 Allowed extensions: `.jpg`, `.jpeg`, `.png`, `.webp` (case insensitive).
 The MIME type and decoded file format must agree with the extension. Missing
@@ -59,8 +61,9 @@ Example schema (illustrative score):
 }
 ```
 
-Results are sorted by decreasing cosine similarity; up to `min(top_k, catalog size)`
-results are returned. Scores are in `[-1, 1]`, not calibrated percentages.
+The example explicitly requests the five nearest products regardless of score.
+Omit `-F "top_k=5"` to retrieve all matches above 0.5. Scores are cosine
+similarities in the range `[-1, 1]`.
 The model/index load once per process. The service validates index dimensions,
 row counts, unique IDs, normalized vectors and catalog image availability.
 Model files must already exist locally; serving requests never downloads them.

@@ -54,8 +54,9 @@ def create_app(config=None, search_service=None):
         return jsonify(success=True, data=data, error=None)
 
     def cached_success(key, compute):
-        data, status = cache.get_or_compute(key, compute)
-        response = success(data)
+        # Store immutable JSON bytes so cache hits avoid copying large image result lists.
+        payload, status = cache.get_or_compute(key, lambda: success(compute()).get_data())
+        response = app.response_class(payload, mimetype=app.json.mimetype)
         response.headers["X-Search-Cache"] = status
         return response
 
@@ -95,12 +96,14 @@ def create_app(config=None, search_service=None):
             return error("Provide exactly one file in the image field.", 400)
         if set(request.form) - {"top_k"} or len(request.form.getlist("top_k")) > 1:
             return error("Only one optional top_k field is supported for image search.", 400)
-        try:
-            top_k = int(request.form.get("top_k", "10"))
-        except ValueError:
-            return error("top_k must be an integer from 1 to 50.", 400)
-        if not 1 <= top_k <= 50:
-            return error("top_k must be an integer from 1 to 50.", 400)
+        top_k = None
+        if "top_k" in request.form:
+            try:
+                top_k = int(request.form["top_k"])
+            except ValueError:
+                return error("top_k must be an integer from 1 to 50.", 400)
+            if not 1 <= top_k <= 50:
+                return error("top_k must be an integer from 1 to 50.", 400)
         upload = files[0][1]
         expected_format = FORMATS.get(Path(upload.filename).suffix.lower())
         if expected_format is None:
