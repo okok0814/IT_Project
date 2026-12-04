@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from src.backend.app import create_app
-from src.backend.search import FashionSearch
+from src.backend.search import IMAGE_COSINE_CUTOFF, FashionSearch
 
 
 def main():
@@ -68,7 +68,8 @@ def main():
                 assert img.evaluate("img => img.naturalWidth > 0")
             matches = search_response.value.json()["data"]
             scores = [row["similarity_score"] for row in matches]
-            assert len(matches) > 8 and min(scores) > 0.5 and scores == sorted(scores, reverse=True)
+            assert len(matches) > 8 and min(scores) > IMAGE_COSINE_CUTOFF and scores == sorted(scores, reverse=True)
+            expect(page.locator(".mini-hero-copy")).to_contain_text(f"similarity above {IMAGE_COSINE_CUTOFF}")
             expect(page.locator(".results-heading h2 span")).to_have_text(f"{len(matches)} RESULTS")
             last_page = (len(matches) + 7) // 8
             page.get_by_label("Go to page").fill(str(last_page))
@@ -81,7 +82,7 @@ def main():
             page.get_by_label("Go to page").fill("1")
             page.get_by_role("button", name="Go", exact=True).click()
             expect(page.locator(".related-section")).to_be_visible()
-            checks.append(f"Real upload returned {len(matches)} scores above 0.5 across {last_page} pages, with working thumbnails and last-page navigation")
+            checks.append(f"Real upload returned {len(matches)} scores above {IMAGE_COSINE_CUTOFF} across {last_page} pages, with working thumbnails and last-page navigation")
             page.evaluate("window.scrollTo(0, 0)")
             page.screenshot(path=str(output / "desktop.png"), full_page=True)
             page.set_viewport_size({"width": 390, "height": 844})

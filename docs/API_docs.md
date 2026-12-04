@@ -30,7 +30,7 @@ Only these fields are accepted by image search. Metadata filters are supported
 by the text-search endpoint described below.
 
 With only the image field, the backend returns every product with raw cosine
-similarity strictly above 0.5, highest first. Equal scores use catalog row order.
+similarity strictly above 0.65, highest first. Equal scores use catalog row order.
 The frontend uploads the image once and displays eight matches per page.
 An image with no qualifying products returns HTTP 200 with `data: []`.
 
@@ -62,7 +62,7 @@ Example schema (illustrative score):
 ```
 
 The example explicitly requests the five nearest products regardless of score.
-Omit `-F "top_k=5"` to retrieve all matches above 0.5. Scores are cosine
+Omit `-F "top_k=5"` to retrieve all matches above 0.65. Scores are cosine
 similarities in the range `[-1, 1]`.
 The model/index load once per process. The service validates index dimensions,
 row counts, unique IDs, normalized vectors and catalog image availability.

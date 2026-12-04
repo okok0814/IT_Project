@@ -10,7 +10,7 @@ This replaces the earlier draft that used a `status` field.
 
 - `POST /search/image` and `POST /api/v1/search/image` accept one multipart
   `image` file. By default they return every product with raw cosine similarity
-  strictly above 0.5, highest first. Supplying `top_k` (1–50) requests the
+  strictly above 0.65, highest first. Supplying `top_k` (1–50) requests the
   nearest products regardless of the cutoff.
 - JSON envelope: `{ "success": boolean, "data": array | null, "error": string | null }`.
 - Product: `{ "product_id": string, "image_url": string, "similarity_score": number }`.
